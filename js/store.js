@@ -54,6 +54,8 @@ async function firebaseStore() {
     set: (coll, id, data) => F.setDoc(F.doc(db, coll, id), data),
     update: (coll, id, patch) => F.updateDoc(F.doc(db, coll, id), patch),
     remove: (coll, id) => F.deleteDoc(F.doc(db, coll, id)),
+    // somma atomica: giusta anche con due dispositivi che vendono insieme o offline
+    incrementa: (coll, id, campo, n) => F.updateDoc(F.doc(db, coll, id), { [campo]: F.increment(n) }),
   };
 }
 
@@ -90,5 +92,6 @@ function localStore() {
     async set(c, id, d) { (data[c] ??= {})[id] = structuredClone(d); salva(c); },
     async update(c, id, p) { data[c][id] = { ...data[c][id], ...structuredClone(p) }; salva(c); },
     async remove(c, id) { delete data[c]?.[id]; salva(c); },
+    async incrementa(c, id, k, n) { data[c][id][k] = (data[c][id][k] || 0) + n; salva(c); },
   };
 }

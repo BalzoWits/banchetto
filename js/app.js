@@ -54,8 +54,16 @@ function toast(msg, o = {}) {
   const t = document.createElement("div");
   t.className = "toast" + (o.errore ? " errore" : "");
   t.innerHTML = `<span>${esc(msg)}</span>${o.azione ? `<button>${esc(o.azione)}</button>` : ""}`;
-  $("#toasts").append(t);
-  const via = () => t.remove();
+  const box = $("#toasts");
+  box.append(t);
+  // come popover l'avviso sta sopra anche alle finestre aperte (che altrimenti lo coprirebbero)
+  if (box.showPopover) {
+    try { if (box.matches(":popover-open")) box.hidePopover(); box.showPopover(); } catch { /* vecchi browser */ }
+  }
+  const via = () => {
+    t.remove();
+    if (!box.children.length && box.hidePopover) try { box.hidePopover(); } catch { /* già chiuso */ }
+  };
   if (o.azione) t.querySelector("button").onclick = () => { o.fn(); via(); };
   setTimeout(via, o.durata || (o.azione ? 7000 : 3000));
 }
@@ -92,6 +100,41 @@ const conferma = (msg, ok = "Conferma", pericolo = false) => new Promise((res) =
   { ok: (b, dd) => { esito = true; dd.close(); } }, "piccola");
   d.addEventListener("close", () => res(esito));
 });
+
+// ---------- magazzino ----------
+// articolo.giacenza = pezzi a casa (null: non conteggiati). I pezzi escono con "Cosa porto" e
+// i non venduti rientrano alla chiusura della cassa (chiusura.rientri), che la riapertura storna.
+const tracciato = (a) => !!a && a.giacenza != null;
+function muovi(artId, n) {
+  const a = S.articoli.find((x) => x.id === artId);
+  if (!tracciato(a) || !n) return;
+  store.incrementa("articoli", artId, "giacenza", n)
+    .catch((e) => toast("Magazzino non aggiornato: " + (e.code || e.message), { errore: true }));
+}
+function rientriChiusura(m) {
+  const venduti = vendutiPer(m.id);
+  const r = {};
+  for (const a of S.articoli) {
+    if (!tracciato(a)) continue;
+    const p = m.scorte?.[a.id];
+    const v = venduti[a.id] || 0;
+    if (p == null && !v) continue;
+    r[a.id] = (p || 0) - v;
+  }
+  return r;
+}
+// vendita annullata o ripristinata dopo la chiusura: i pezzi tornano (o riescono) dal magazzino
+function correggiDopoChiusura(v, segno) {
+  const m = S.mercatini.find((x) => x.id === v.mercatinoId);
+  if (!m || m.stato !== "chiuso" || !m.chiusura) return;
+  const rientri = { ...(m.chiusura.rientri || {}) };
+  for (const x of v.righe) {
+    if (!x.articoloId || !tracciato(S.articoli.find((a) => a.id === x.articoloId))) continue;
+    muovi(x.articoloId, segno * x.qta);
+    rientri[x.articoloId] = (rientri[x.articoloId] || 0) + segno * x.qta;
+  }
+  scrivi("update", "mercatini", m.id, { chiusura: { ...m.chiusura, rientri } });
+}
 
 // ---------- dati derivati ----------
 const sconti = () => S.config.sconti ?? SCONTI_DEFAULT;
@@ -248,7 +291,8 @@ function viewCassa() {
 
 function tile(a, m, venduti) {
   const inCarrello = S.carrello.filter((r) => r.articoloId === a.id).reduce((t, r) => t + r.qta, 0);
-  const portati = m.scorte?.[a.id];
+  // al banco contano i pezzi portati; se non li hai indicati, quelli del magazzino
+  const portati = m.scorte?.[a.id] ?? (tracciato(a) ? a.giacenza : null);
   let badge = "";
   if (portati != null) {
     const resto = portati - (venduti[a.id] || 0) - inCarrello;
@@ -518,6 +562,8 @@ function formMercatino(m) {
       const n = S.vendite.filter((v) => v.mercatinoId === m.id).length;
       if (!await conferma(`Eliminare "${m.nome}"${n ? ` e le sue ${n} vendite` : ""}? Non si può tornare indietro.`, "Elimina", true)) return;
       for (const v of S.vendite.filter((x) => x.mercatinoId === m.id)) scrivi("remove", "vendite", v.id);
+      // mercatino ancora aperto: i pezzi portati tornano tutti in magazzino
+      if (m.stato === "aperto") for (const [id, n] of Object.entries(m.scorte || {})) muovi(id, n);
       scrivi("remove", "mercatini", m.id);
       S.dettaglio = null;
       d.close();
@@ -544,27 +590,28 @@ function formMercatino(m) {
 }
 
 function formScorte(m) {
-  const att = S.articoli.filter((a) => a.attivo !== false || m.scorte?.[a.id] != null);
+  const prima = { ...(m.scorte || {}) };
+  const att = S.articoli.filter((a) => a.attivo !== false || prima[a.id] != null)
+    .sort((x, y) => x.nome.localeCompare(y.nome));
+  // pezzi che puoi portare = quelli a casa + quelli già portati a questo mercatino
+  const disponibili = (a) => (a.giacenza || 0) + (prima[a.id] || 0);
   const d = modal(`<form><h3>Cosa porto a ${esc(m.nome)}</h3>
-    <p class="nota">Quanti pezzi porti di ogni articolo: la cassa ti avvisa quando stanno finendo. Lascia vuoto per non contarli.</p>
-    <button type="button" class="btn piccolo" data-a="copia">Usa i rimasti dell'ultimo mercatino</button>
-    <ul class="scorte">${att.map((a) => `<li><span>${esc(a.nome)}</span>
+    <p class="nota">I pezzi che porti escono dal magazzino; alla chiusura della cassa i non venduti rientrano. Lascia vuoto per non contarli.</p>
+    <button type="button" class="btn piccolo" data-a="tutto">Porta tutto il magazzino</button>
+    <ul class="scorte">${att.map((a) => `<li><span>${esc(a.nome)}<small>${tracciato(a) ? `a casa ${a.giacenza}` : "magazzino non conteggiato"}</small></span>
       <div class="qta"><button type="button" data-a="giu" data-id="${a.id}">−</button>
-      <input name="q_${a.id}" inputmode="numeric" autocomplete="off" value="${m.scorte?.[a.id] ?? ""}">
+      <input name="q_${a.id}" inputmode="numeric" autocomplete="off" value="${prima[a.id] ?? ""}">
       <button type="button" data-a="su" data-id="${a.id}">+</button></div></li>`).join("")}</ul>
     <div class="azioni"><button type="button" class="btn" data-a="chiudi">Dopo</button><button class="btn primario">Salva</button></div></form>`, {
     giu(b) { const i = d.querySelector(`[name=q_${b.dataset.id}]`); i.value = Math.max(0, (parseInt(i.value, 10) || 0) - 1); },
     su(b) { const i = d.querySelector(`[name=q_${b.dataset.id}]`); i.value = (parseInt(i.value, 10) || 0) + 1; },
-    copia() {
-      const prec = S.mercatini.filter((x) => x.id !== m.id && x.scorte && Object.keys(x.scorte).length)
-        .sort((a, b) => String(b.data).localeCompare(String(a.data)))[0];
-      if (!prec) return toast("Nessun mercatino precedente con le scorte");
-      const v = vendutiPer(prec.id);
-      for (const [id, q] of Object.entries(prec.scorte)) {
-        const i = d.querySelector(`[name=q_${id}]`);
-        if (i) i.value = Math.max(0, q - (v[id] || 0));
+    tutto() {
+      let n = 0;
+      for (const a of att.filter(tracciato)) {
+        d.querySelector(`[name=q_${a.id}]`).value = disponibili(a);
+        n++;
       }
-      toast(`Copiati i rimasti di "${prec.nome}"`);
+      if (!n) toast("Nessun articolo ha i pezzi in magazzino: aggiungili dal Catalogo con + Pezzi");
     },
     submit(f, dd) {
       const scorte = {};
@@ -573,6 +620,11 @@ function formScorte(m) {
         const n = parseInt(v, 10);
         if (Number.isFinite(n) && n >= 0) scorte[k.slice(2)] = n;
       }
+      const troppi = att.filter((a) => tracciato(a) && (scorte[a.id] || 0) > disponibili(a));
+      if (troppi.length) {
+        return toast(`In magazzino non ne hai abbastanza: ${troppi.map((a) => `${a.nome} (max ${disponibili(a)})`).join(", ")}`, { errore: true, durata: 6000 });
+      }
+      for (const id of new Set([...Object.keys(prima), ...Object.keys(scorte)])) muovi(id, (prima[id] || 0) - (scorte[id] || 0));
       scrivi("update", "mercatini", m.id, { scorte });
       dd.close();
     },
@@ -582,6 +634,9 @@ function formScorte(m) {
 function chiudiCassa(m) {
   const r = riepilogo(m);
   const attesi = (m.fondo || 0) + (r.metodi.contanti || 0);
+  const rientri = rientriChiusura(m);
+  const tornano = Object.entries(rientri).filter(([, n]) => n > 0);
+  const nomeArt = (id) => S.articoli.find((a) => a.id === id)?.nome || "?";
   const d = modal(`<form><h3>Chiudi cassa · ${esc(m.nome)}</h3>
     <dl class="tabella">
       <div><dt>Vendite</dt><dd>${r.n} (${r.pezzi} pezzi)</dd></div>
@@ -590,6 +645,7 @@ function chiudiCassa(m) {
       <div><dt>Fondo cassa</dt><dd>${money(m.fondo)}</dd></div>
       <div class="tot"><dt>Contanti attesi in cassa</dt><dd>${money(attesi)}</dd></div>
     </dl>
+    ${tornano.length ? `<p class="nota">Tornano in magazzino: ${tornano.map(([id, n]) => `${n} ${esc(nomeArt(id))}`).join(", ")}.</p>` : ""}
     <label>Contanti contati <small>(facoltativo)</small><input name="contati" inputmode="decimal" autocomplete="off" placeholder="${euroInput(attesi)}"></label>
     <p class="diff-live"></p>
     <label>Note<textarea name="note" rows="2"></textarea></label>
@@ -597,12 +653,13 @@ function chiudiCassa(m) {
     submit(f, dd) {
       const contati = parseEuro(f.get("contati"));
       if (Number.isNaN(contati)) return toast("Importo non valido", { errore: true });
+      for (const [id, n] of Object.entries(rientri)) muovi(id, n);
       scrivi("update", "mercatini", m.id, {
         stato: "chiuso",
         chiusura: {
           chiusoAl: Date.now(), da: S.user.email, vendite: r.n, pezzi: r.pezzi, totale: r.totale, metodi: r.metodi,
           contantiAttesi: attesi, contantiContati: contati, differenza: contati == null ? null : contati - attesi,
-          note: f.get("note").trim(),
+          note: f.get("note").trim(), rientri,
         },
       });
       dd.close();
@@ -629,12 +686,45 @@ function viewCatalogo() {
   const chiavi = Object.keys(gruppi).sort((a, b) => (!a) - (!b) || a.localeCompare(b));
   return top("Catalogo", `<button class="btn primario" data-a="nuovo-articolo">+ Articolo</button>`) +
     (S.articoli.length ? chiavi.map((c) => `<h2 class="gruppo">${esc(c || "Senza categoria")}</h2>
-      <ul class="lista-art">${gruppi[c].map((a) => `<li><button data-a="modifica-articolo" data-id="${a.id}" class="${a.attivo === false ? "spento" : ""}">
+      <ul class="lista-art">${gruppi[c].map((a) => `<li class="${a.attivo === false ? "spento" : ""}"><button class="corpo" data-a="modifica-articolo" data-id="${a.id}">
         <span class="mini">${a.foto ? `<img src="${a.foto}" alt="">` : `<span class="iniziali" style="--h:${hue(a.nome)}">${esc(iniziali(a.nome))}</span>`}</span>
         <span class="info"><b>${esc(a.nome)}</b><small>${a.costo ? `costo ${money(a.costo)} · margine ${money(a.prezzo - a.costo)}` : "costo non indicato"}${a.attivo === false ? " · nascosto in cassa" : ""}</small></span>
-        <span class="prezzo">${money(a.prezzo)}</span></button></li>`).join("")}</ul>`).join("")
+        <span class="prezzo">${money(a.prezzo)}</span></button>
+        <div class="magazzino"><span>${tracciato(a) ? `In magazzino <b class="${a.giacenza <= 0 ? "zero" : ""}">${a.giacenza}</b>${inBanco(a.id) ? ` <small>+ ${inBanco(a.id)} al banco</small>` : ""}` : `<small>Pezzi non conteggiati</small>`}</span>
+        <button class="btn piccolo" data-a="produzione" data-id="${a.id}">+ Pezzi</button></div></li>`).join("")}</ul>`).join("")
       : `<div class="vuoto">${ico(I.tag)}<h2>Catalogo vuoto</h2><p>Aggiungi le cose che vendi, con foto e prezzo: in cassa basta toccarle.</p>
          <button class="btn primario grande" data-a="nuovo-articolo">Aggiungi il primo articolo</button></div>`);
+}
+
+// pezzi portati ai mercatini aperti e non ancora venduti
+function inBanco(artId) {
+  let n = 0;
+  for (const m of mercatiniAperti()) {
+    const p = m.scorte?.[artId];
+    if (p != null) n += Math.max(0, p - (vendutiPer(m.id)[artId] || 0));
+  }
+  return n;
+}
+
+function formProduzione(a) {
+  const d = modal(`<form><h3>${esc(a.nome)}</h3>
+    <p>In magazzino adesso: <b>${tracciato(a) ? a.giacenza : "non conteggiati"}</b></p>
+    <label>Quanti pezzi nuovi hai fatto?<input name="n" inputmode="numeric" autocomplete="off" required></label>
+    <div class="rapidi">${[1, 5, 10].map((x) => `<button type="button" class="btn" data-a="piu" data-v="${x}">+${x}</button>`).join("")}</div>
+    <div class="azioni"><button type="button" class="btn" data-a="chiudi">Annulla</button><button class="btn primario">Aggiungi al magazzino</button></div></form>`, {
+    piu(b) {
+      const i = d.querySelector("[name=n]");
+      i.value = (parseInt(i.value, 10) || 0) + Number(b.dataset.v);
+    },
+    submit(f, dd) {
+      const n = parseInt(f.get("n"), 10);
+      if (!Number.isFinite(n) || n <= 0) return toast("Numero non valido", { errore: true });
+      if (tracciato(a)) muovi(a.id, n);
+      else scrivi("update", "articoli", a.id, { giacenza: n });
+      dd.close();
+      toast(`${a.nome}: in magazzino ${(a.giacenza || 0) + n}`);
+    },
+  });
 }
 
 function riduciFoto(file) {
@@ -668,7 +758,9 @@ function formArticolo(a) {
     <label>Nome<input name="nome" required value="${esc(a.nome)}" autocomplete="off"></label>
     <div class="due"><label>Prezzo<input name="prezzo" inputmode="decimal" required value="${euroInput(a.prezzo)}" autocomplete="off"></label>
       <label>Costo materiali<input name="costo" inputmode="decimal" value="${euroInput(a.costo)}" autocomplete="off"></label></div>
-    <label>Categoria<input name="categoria" list="elenco-cat" value="${esc(a.categoria)}" autocomplete="off"></label>
+    <div class="due"><label>Categoria<input name="categoria" list="elenco-cat" value="${esc(a.categoria)}" autocomplete="off"></label>
+      <label>Pezzi in magazzino<input name="giacenza" inputmode="numeric" value="${a.giacenza ?? ""}" autocomplete="off" placeholder="non conto"></label></div>
+    <p class="nota">Per aggiungere i pezzi appena prodotti usa "+ Pezzi" nel Catalogo; qui correggi il conteggio. Vuoto = non conto i pezzi.</p>
     <datalist id="elenco-cat">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
     <label class="check"><input type="checkbox" name="attivo" ${a.attivo !== false ? "checked" : ""}> Mostra in cassa</label>
     <div class="azioni">${nuovo ? "" : `<button type="button" class="btn pericolo" data-a="elimina">Elimina</button>`}<span class="spazio"></span>
@@ -683,7 +775,12 @@ function formArticolo(a) {
       const prezzo = parseEuro(f.get("prezzo"));
       const costo = parseEuro(f.get("costo"));
       if (prezzo == null || Number.isNaN(prezzo) || Number.isNaN(costo)) return toast("Prezzo o costo non valido", { errore: true });
+      const gRaw = String(f.get("giacenza")).trim();
+      const giacenza = gRaw === "" ? null : parseInt(gRaw, 10);
+      if (giacenza !== null && !(giacenza >= 0)) return toast("Pezzi in magazzino non validi", { errore: true });
       const dati = { nome: f.get("nome").trim(), prezzo, costo: costo ?? 0, categoria: f.get("categoria").trim(), attivo: f.get("attivo") === "on", foto };
+      // il conteggio si riscrive solo se l'hai cambiato (non cancella i "+ Pezzi" fatti da un altro dispositivo)
+      if (nuovo || giacenza !== (a.giacenza ?? null)) dati.giacenza = giacenza;
       if (nuovo) scrivi("set", "articoli", store.newId("articoli"), { ...dati, creato: Date.now() });
       else scrivi("update", "articoli", a.id, dati);
       dd.close();
@@ -784,17 +881,25 @@ const A = {
   "chiudi-cassa": (b) => chiudiCassa(trova("mercatini", b.dataset.id)),
   async riapri(b) {
     if (await conferma("Riaprire il mercatino? Potrai vendere di nuovo e poi rifare la chiusura.", "Riapri")) {
+      const m = trova("mercatini", b.dataset.id);
+      // i pezzi rientrati alla chiusura tornano al banco
+      for (const [id, n] of Object.entries(m?.chiusura?.rientri || {})) muovi(id, -n);
       scrivi("update", "mercatini", b.dataset.id, { stato: "aperto", chiusura: null });
     }
   },
   async "annulla-vendita"(b) {
     if (await conferma("Annullare questa vendita? Esce dai totali (puoi ripristinarla).", "Annulla vendita", true)) {
       scrivi("update", "vendite", b.dataset.id, { annullata: true });
+      correggiDopoChiusura(trova("vendite", b.dataset.id), +1);
     }
   },
-  ripristina: (b) => scrivi("update", "vendite", b.dataset.id, { annullata: false }),
+  ripristina(b) {
+    scrivi("update", "vendite", b.dataset.id, { annullata: false });
+    correggiDopoChiusura(trova("vendite", b.dataset.id), -1);
+  },
   "nuovo-articolo": () => formArticolo(null),
   "modifica-articolo": (b) => formArticolo(trova("articoli", b.dataset.id)),
+  produzione: (b) => formProduzione(trova("articoli", b.dataset.id)),
   "togli-sconto"(b) { const l = [...sconti()]; l.splice(b.dataset.i, 1); salvaConfig({ sconti: l }); },
   "sconti-default": () => salvaConfig({ sconti: SCONTI_DEFAULT }),
   csv: esportaCsv,

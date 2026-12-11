@@ -239,11 +239,20 @@ table.art th:first-child, table.art td:first-child { text-align: left; }
 /* ---------- catalogo ---------- */
 .gruppo { font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 0 8px; }
 .lista-art { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-.lista-art button {
+.lista-art li { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.lista-art .corpo {
   width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px 8px 8px;
+  background: none; border: 0; padding: 8px 12px 8px 8px;
 }
-.lista-art .spento { opacity: .55; }
+.lista-art .spento .corpo { opacity: .55; }
+.lista-art .magazzino {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 8px 8px 12px; border-top: 1px solid var(--line); font-size: .9rem;
+}
+.lista-art .magazzino b { font-size: 1.05rem; }
+.lista-art .magazzino b.zero { color: var(--ko); }
+.lista-art .magazzino small { color: var(--muted); }
+.scorte li > span small { display: block; color: var(--muted); font-size: .8rem; }
 .mini { width: 56px; height: 56px; border-radius: 10px; overflow: hidden; flex: none; background: var(--line); }
 .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mini .iniziali { font-size: 1.1rem; }
@@ -302,6 +311,7 @@ label.check input { width: 22px; height: 22px; accent-color: var(--pri); }
 
 /* ---------- avvisi ---------- */
 #toasts {
+  inset: auto; margin: 0; border: 0; padding: 0; background: transparent; overflow: visible;
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 100;
   bottom: calc(var(--nav) + var(--safe-b) + 80px); display: flex; flex-direction: column; gap: 8px;
   width: min(440px, calc(100vw - 20px)); pointer-events: none;
@@ -315,3 +325,7 @@ label.check input { width: 22px; height: 22px; accent-color: var(--pri); }
 .toast.errore { background: var(--ko); }
 .toast button { border: 0; background: none; color: #ffcbbd; font-weight: 800; padding: 6px; }
 @keyframes entra { from { opacity: 0; transform: translateY(10px); } }
+
+/* campi numerici nelle righe con - e + (vincono sullo stile generale dei campi) */
+.m-body .qta input { width: 64px; margin-top: 0; flex: none; padding: 0 4px; }
+.scorte li > span { flex: 1; min-width: 0; }
