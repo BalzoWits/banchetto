@@ -1,2 +1,29 @@
-# banchetto
-Cassa e conti per i mercatini: catalogo, sconti rapidi, PayPal con QR, chiusura di cassa. Funziona anche offline.
+# Banchetto
+
+Cassa e conti per i mercatini: catalogo con foto, cassa veloce con sconti rapidi, pagamento PayPal con QR, mercatini come eventi con scorte e chiusura di cassa.
+Funziona anche senza rete, si installa su iPad e telefono da Safari con "Condividi > Aggiungi alla schermata Home".
+
+## Collegare Firebase (una volta sola)
+
+1. Su https://console.firebase.google.com crea un progetto, per esempio `banchetto` (Google Analytics non serve).
+2. **Authentication** > Inizia > Metodo di accesso > **Google** > Attiva (scegli la tua email come email di assistenza).
+3. **Authentication** > Impostazioni > **Domini autorizzati** > aggiungi `balzowits.github.io`.
+4. **Firestore Database** > Crea database > posizione `europe-west` (per esempio eur3) > modalità produzione.
+5. **Firestore** > **Regole**: incolla il contenuto di `firestore.rules`, sostituisci `TUA-EMAIL@gmail.com` con la tua email Google (in minuscolo) e pubblica.
+   Per far usare la cassa a un'altra persona aggiungi la sua email alla lista.
+6. Impostazioni progetto (rotella) > Le tue app > icona `</>` (app web) > registra l'app > copia i valori di `firebaseConfig` in `js/firebase-config.js`.
+   Quei valori non sono segreti: i dati sono protetti dalle regole del punto 5.
+
+Finché `js/firebase-config.js` non è compilato l'app parte in **prova locale**: i dati restano solo sul dispositivo.
+
+## Dati (Firestore)
+
+- `articoli`: nome, prezzo e costo in centesimi, categoria, foto (JPEG 400 px dentro il documento), attivo.
+- `mercatini`: nome, data, luogo, fondo cassa, costo del banco, stato `aperto|chiuso`, scorte `{idArticolo: pezzi portati}`, chiusura.
+- `vendite`: mercatino, ora, righe (con prezzo e costo al momento della vendita), subtotale, sconto, totale, metodo, annullata.
+- `config/generale`: nome PayPal.Me, sconti rapidi.
+
+## Pubblicare
+
+`powershell -File publish.ps1 "messaggio"`: carica i file su BalzoWits/banchetto tramite `gh api` (il push git dalla rete aziendale non passa).
+`firestore.rules` non viene pubblicato perché contiene la tua email.
