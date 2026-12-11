@@ -14,7 +14,10 @@ const SCONTI_DEFAULT = [
   { tipo: "perc", valore: 10 }, { tipo: "perc", valore: 20 },
   { tipo: "eur", valore: 100 }, { tipo: "eur", valore: 200 }, { tipo: "arrotonda" },
 ];
+// "carta" non si incassa più, ma resta l'etichetta per le vendite vecchie registrate così
 const METODI = { contanti: "Contanti", paypal: "PayPal", carta: "Carta / altro" };
+const PAGAMENTI = ["contanti", "paypal"];
+const metodiDa = (r) => Object.entries(METODI).filter(([k]) => PAGAMENTI.includes(k) || r.metodi[k]);
 let store;
 let unsub = [];
 
@@ -126,7 +129,7 @@ function totali() {
 const qtaCarrello = () => S.carrello.reduce((t, r) => t + r.qta, 0);
 
 function riepilogo(m) {
-  const r = { n: 0, totale: 0, lordo: 0, sconti: 0, pezzi: 0, costo: 0, metodi: { contanti: 0, paypal: 0, carta: 0 }, art: {} };
+  const r = { n: 0, totale: 0, lordo: 0, sconti: 0, pezzi: 0, costo: 0, metodi: { contanti: 0, paypal: 0 }, art: {} };
   for (const v of venditeDi(m.id)) {
     r.n++;
     r.totale += v.totale;
@@ -282,7 +285,7 @@ function viewCarrello() {
       <div class="tot"><dt>Totale</dt><dd>${money(t.totale)}</dd></div>
     </dl>
     <div class="pagamenti">
-      ${Object.entries(METODI).map(([k, l]) => `<button class="pag ${k}" data-a="paga" data-m="${k}" ${vuoto ? "disabled" : ""}>${l}</button>`).join("")}
+      ${PAGAMENTI.map((k) => `<button class="pag ${k}" data-a="paga" data-m="${k}" ${vuoto ? "disabled" : ""}>${METODI[k]}</button>`).join("")}
     </div>
   </aside>`;
 }
@@ -334,10 +337,6 @@ function paga(metodo) {
   if (!S.carrello.length) return;
   if (metodo === "contanti") return pagaContanti(t.totale);
   if (metodo === "paypal") return pagaPaypal(t.totale);
-  modal(`<h3>Carta / altro</h3><div class="cifra">${money(t.totale)}</div>
-    <p class="centro">Registra il pagamento quando lo hai ricevuto.</p>
-    <div class="azioni"><button class="btn" data-a="chiudi">Annulla</button><button class="btn primario" data-a="ok">Pagamento ricevuto</button></div>`,
-  { ok: (b, d) => { d.close(); registraVendita("carta"); } });
 }
 
 function pagaContanti(tot) {
@@ -473,7 +472,7 @@ function viewDettaglio(m) {
       <div><span>Margine</span><b>${money(r.margine)}</b></div>
     </div>
     <section class="scheda"><h2>Incassi</h2><dl class="tabella">
-      ${Object.entries(METODI).map(([k, l]) => `<div><dt>${l}</dt><dd>${money(r.metodi[k])}</dd></div>`).join("")}
+      ${metodiDa(r).map(([k, l]) => `<div><dt>${l}</dt><dd>${money(r.metodi[k])}</dd></div>`).join("")}
       ${r.sconti ? `<div><dt>Sconti fatti</dt><dd>−${money(r.sconti)}</dd></div>` : ""}
       <div><dt>Costo materiali venduti</dt><dd>−${money(r.costo)}</dd></div>
       ${r.banco ? `<div><dt>Costo del banco</dt><dd>−${money(r.banco)}</dd></div>` : ""}
@@ -586,7 +585,7 @@ function chiudiCassa(m) {
   const d = modal(`<form><h3>Chiudi cassa · ${esc(m.nome)}</h3>
     <dl class="tabella">
       <div><dt>Vendite</dt><dd>${r.n} (${r.pezzi} pezzi)</dd></div>
-      ${Object.entries(METODI).map(([k, l]) => `<div><dt>${l}</dt><dd>${money(r.metodi[k])}</dd></div>`).join("")}
+      ${metodiDa(r).map(([k, l]) => `<div><dt>${l}</dt><dd>${money(r.metodi[k])}</dd></div>`).join("")}
       <div class="tot"><dt>Incasso totale</dt><dd>${money(r.totale)}</dd></div>
       <div><dt>Fondo cassa</dt><dd>${money(m.fondo)}</dd></div>
       <div class="tot"><dt>Contanti attesi in cassa</dt><dd>${money(attesi)}</dd></div>

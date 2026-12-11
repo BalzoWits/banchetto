@@ -179,9 +179,9 @@ dl.tabella .diff dd { color: var(--ko); }
 .totali .tot dd { font-weight: 900; font-size: 1.9rem; line-height: 1; }
 .pagamenti { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pag { min-height: 58px; border-radius: 14px; border: 0; font-weight: 800; font-size: 1.05rem; color: #fff; }
-.pag.contanti { background: var(--ok); grid-column: 1 / -1; min-height: 64px; font-size: 1.2rem; }
+.pag { min-height: 68px; font-size: 1.2rem; }
+.pag.contanti { background: var(--ok); }
 .pag.paypal { background: var(--paypal); }
-.pag.carta { background: var(--ink); }
 .pag:disabled { opacity: .35; }
 .pag:active { filter: brightness(.9); }
 
