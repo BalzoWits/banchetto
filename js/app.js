@@ -270,7 +270,12 @@ function viewCassa() {
   const att = S.articoli.filter((a) => a.attivo !== false);
   const cats = [...new Set(att.map((a) => a.categoria || "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (S.categoria && !cats.includes(S.categoria)) S.categoria = "";
-  const lista = S.categoria ? att.filter((a) => a.categoria === S.categoria) : att;
+  // i finiti vanno in fondo (conta il venduto, non il carrello, così i riquadri non saltano mentre aggiungi)
+  const finito = (a) => { const r = residuo(a, m, venduti); return r != null && r <= 0; };
+  const lista = (S.categoria ? att.filter((a) => a.categoria === S.categoria) : att)
+    .map((a, i) => ({ a, i, f: finito(a) }))
+    .sort((x, y) => x.f - y.f || x.i - y.i)
+    .map((x) => x.a);
   const incasso = venditeDi(m.id).reduce((t, v) => t + v.totale, 0);
   const n = qtaCarrello();
   return `<div class="cassa ${S.carrelloAperto ? "aperto" : ""}">
@@ -289,18 +294,27 @@ function viewCassa() {
   </div>`;
 }
 
-function tile(a, m, venduti) {
-  const inCarrello = S.carrello.filter((r) => r.articoloId === a.id).reduce((t, r) => t + r.qta, 0);
-  // al banco contano i pezzi portati; se non li hai indicati, quelli del magazzino
+// pezzi ancora vendibili al banco, carrello escluso (null = non conteggiati).
+// Al banco contano i pezzi portati; se non li hai indicati, quelli del magazzino.
+function residuo(a, m, venduti = vendutiPer(m.id)) {
   const portati = m.scorte?.[a.id] ?? (tracciato(a) ? a.giacenza : null);
+  return portati == null ? null : portati - (venduti[a.id] || 0);
+}
+const nelCarrello = (id) => S.carrello.filter((r) => r.articoloId === id).reduce((t, r) => t + r.qta, 0);
+
+function tile(a, m, venduti) {
+  const inCarrello = nelCarrello(a.id);
+  const r = residuo(a, m, venduti);
+  const resto = r == null ? null : r - inCarrello;
+  const esaurito = resto != null && resto <= 0;
   let badge = "";
-  if (portati != null) {
-    const resto = portati - (venduti[a.id] || 0) - inCarrello;
-    badge = `<span class="badge ${resto <= 0 ? "finito" : resto <= 2 ? "poco" : ""}">${resto <= 0 ? "finito" : "ne restano " + resto}</span>`;
+  if (resto != null) {
+    const testo = !esaurito ? "ne restano " + resto : inCarrello ? "tutti nel carrello" : "finito";
+    badge = `<span class="badge ${esaurito ? "finito" : resto <= 2 ? "poco" : ""}">${testo}</span>`;
   }
   const img = a.foto ? `<img src="${a.foto}" alt="">`
     : `<span class="iniziali" style="--h:${hue(a.nome)}">${esc(iniziali(a.nome))}</span>`;
-  return `<button class="tile" data-a="aggiungi" data-id="${a.id}">
+  return `<button class="tile ${esaurito ? "esaurito" : ""}" data-a="aggiungi" data-id="${a.id}" ${esaurito ? "disabled" : ""}>
     <span class="tile-img">${img}${inCarrello ? `<span class="nel-carrello">×${inCarrello}</span>` : ""}</span>
     <span class="tile-nome">${esc(a.nome)}</span>
     <span class="tile-prezzo">${money(a.prezzo)}</span>${badge}
@@ -318,7 +332,7 @@ function viewCarrello() {
     ${vuoto ? `<p class="nota centro">Tocca gli articoli per aggiungerli.</p>`
     : `<ul class="righe">${S.carrello.map((r, i) => `<li>
         <div class="r-nome">${esc(r.nome)}<small>${money(r.prezzo)}</small></div>
-        <div class="qta"><button data-a="meno" data-i="${i}" aria-label="Togli uno">−</button><b>${r.qta}</b><button data-a="piu" data-i="${i}" aria-label="Aggiungi uno">+</button></div>
+        <div class="qta"><button data-a="meno" data-i="${i}" aria-label="Togli uno">−</button><b>${r.qta}</b><button data-a="piu" data-i="${i}" aria-label="Aggiungi uno" ${puoiAggiungere(r.articoloId) ? "" : "disabled"}>+</button></div>
         <div class="r-tot">${money(r.prezzo * r.qta)}</div></li>`).join("")}</ul>`}
     <div class="sconti"><span class="etichetta">Sconto</span>
       <div class="chips">${sconti().map((s, i) => `<button class="chip ${scontoUguale(S.sconto, s) ? "on" : ""}" data-a="sconto" data-i="${i}">${etichettaSconto(s)}</button>`).join("")}
@@ -334,7 +348,16 @@ function viewCarrello() {
   </aside>`;
 }
 
+function puoiAggiungere(artId) {
+  const a = artId && S.articoli.find((x) => x.id === artId);
+  const m = mercatinoCorrente();
+  if (!a || !m) return true;
+  const r = residuo(a, m);
+  return r == null || nelCarrello(artId) < r;
+}
+
 function aggiungiRiga(riga) {
+  if (!puoiAggiungere(riga.articoloId)) return toast(`Non ci sono altri pezzi di ${riga.nome}`, { errore: true });
   const r = riga.articoloId && S.carrello.find((x) => x.articoloId === riga.articoloId);
   if (r) r.qta++;
   else S.carrello.push({ ...riga, qta: 1 });
@@ -859,7 +882,12 @@ const A = {
     if (a) aggiungiRiga({ articoloId: a.id, nome: a.nome, prezzo: a.prezzo, costo: a.costo || 0 });
   },
   "importo-libero": importoLibero,
-  piu(b) { S.carrello[b.dataset.i].qta++; render(); },
+  piu(b) {
+    const r = S.carrello[b.dataset.i];
+    if (!puoiAggiungere(r.articoloId)) return toast(`Non ci sono altri pezzi di ${r.nome}`, { errore: true });
+    r.qta++;
+    render();
+  },
   meno(b) {
     const r = S.carrello[b.dataset.i];
     if (--r.qta <= 0) S.carrello.splice(b.dataset.i, 1);

@@ -329,3 +329,18 @@ label.check input { width: 22px; height: 22px; accent-color: var(--pri); }
 /* campi numerici nelle righe con - e + (vincono sullo stile generale dei campi) */
 .m-body .qta input { width: 64px; margin-top: 0; flex: none; padding: 0 4px; }
 .scorte li > span { flex: 1; min-width: 0; }
+
+/* articoli finiti: grigi, non toccabili, in fondo alla griglia */
+.tile.esaurito { cursor: default; background: var(--bg); border-style: dashed; }
+.tile.esaurito:active { transform: none; border-color: var(--line); }
+.tile.esaurito .tile-img { filter: grayscale(1); opacity: .45; }
+.tile.esaurito .tile-nome, .tile.esaurito .tile-prezzo { color: var(--muted); }
+.tile.esaurito .nel-carrello { filter: none; }
+.qta button:disabled { opacity: .3; }
+
+/* campo data su iPad/iPhone: Safari lo disegna a modo suo (centrato, senza bordo, altezza diversa) */
+input[type=date] {
+  -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; line-height: 24px;
+}
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type=date]::-webkit-calendar-picker-indicator { opacity: .6; }
