@@ -634,7 +634,7 @@ function formScorte(m) {
         d.querySelector(`[name=q_${a.id}]`).value = disponibili(a);
         n++;
       }
-      if (!n) toast("Nessun articolo ha i pezzi in magazzino: aggiungili dal Catalogo con + Pezzi");
+      if (!n) toast("Nessun articolo ha i pezzi in magazzino: aggiungili dal Catalogo con ± Pezzi");
     },
     submit(f, dd) {
       const scorte = {};
@@ -714,7 +714,7 @@ function viewCatalogo() {
         <span class="info"><b>${esc(a.nome)}</b><small>${a.costo ? `costo ${money(a.costo)} · margine ${money(a.prezzo - a.costo)}` : "costo non indicato"}${a.attivo === false ? " · nascosto in cassa" : ""}</small></span>
         <span class="prezzo">${money(a.prezzo)}</span></button>
         <div class="magazzino"><span>${tracciato(a) ? `In magazzino <b class="${a.giacenza <= 0 ? "zero" : ""}">${a.giacenza}</b>${inBanco(a.id) ? ` <small>+ ${inBanco(a.id)} al banco</small>` : ""}` : `<small>Pezzi non conteggiati</small>`}</span>
-        <button class="btn piccolo" data-a="produzione" data-id="${a.id}">+ Pezzi</button></div></li>`).join("")}</ul>`).join("")
+        <button class="btn piccolo" data-a="produzione" data-id="${a.id}">± Pezzi</button></div></li>`).join("")}</ul>`).join("")
       : `<div class="vuoto">${ico(I.tag)}<h2>Catalogo vuoto</h2><p>Aggiungi le cose che vendi, con foto e prezzo: in cassa basta toccarle.</p>
          <button class="btn primario grande" data-a="nuovo-articolo">Aggiungi il primo articolo</button></div>`);
 }
@@ -729,25 +729,61 @@ function inBanco(artId) {
   return n;
 }
 
+// "Pezzi": aggiungere i nuovi, togliere rotti o persi, oppure scrivere il conteggio esatto
 function formProduzione(a) {
+  const modi = {
+    piu: { tab: "Nuovi", lab: "Quanti pezzi nuovi hai fatto?", ok: "Aggiungi al magazzino", rapidi: [1, 5, 10] },
+    meno: { tab: "Rotti o persi", lab: "Quanti pezzi togli?", ok: "Togli dal magazzino", rapidi: [1, 2, 5] },
+    conta: { tab: "Conto esatto", lab: "Quanti pezzi hai a casa adesso?", ok: "Salva il conteggio", rapidi: [] },
+  };
+  const usabili = Object.keys(modi).filter((k) => k !== "meno" || tracciato(a));
   const d = modal(`<form><h3>${esc(a.nome)}</h3>
     <p>In magazzino adesso: <b>${tracciato(a) ? a.giacenza : "non conteggiati"}</b></p>
-    <label>Quanti pezzi nuovi hai fatto?<input name="n" inputmode="numeric" autocomplete="off" required></label>
-    <div class="rapidi">${[1, 5, 10].map((x) => `<button type="button" class="btn" data-a="piu" data-v="${x}">+${x}</button>`).join("")}</div>
-    <div class="azioni"><button type="button" class="btn" data-a="chiudi">Annulla</button><button class="btn primario">Aggiungi al magazzino</button></div></form>`, {
+    <div class="segmenti" style="grid-template-columns:repeat(${usabili.length},1fr)">${usabili.map((k) =>
+    `<label><input type="radio" name="modo" value="${k}" ${k === "piu" ? "checked" : ""}><span>${modi[k].tab}</span></label>`).join("")}</div>
+    <label><span class="lab-n"></span><input name="n" inputmode="numeric" autocomplete="off" required></label>
+    <div class="rapidi"></div>
+    <p class="nota nota-conta" hidden>I pezzi portati ai mercatini aperti non vanno contati: sono già usciti dal magazzino.</p>
+    <div class="azioni"><button type="button" class="btn" data-a="chiudi">Annulla</button><button class="btn primario ok-n"></button></div></form>`, {
     piu(b) {
       const i = d.querySelector("[name=n]");
       i.value = (parseInt(i.value, 10) || 0) + Number(b.dataset.v);
     },
     submit(f, dd) {
+      const modo = f.get("modo");
       const n = parseInt(f.get("n"), 10);
-      if (!Number.isFinite(n) || n <= 0) return toast("Numero non valido", { errore: true });
-      if (tracciato(a)) muovi(a.id, n);
-      else scrivi("update", "articoli", a.id, { giacenza: n });
+      if (!Number.isFinite(n) || n < 0 || (n === 0 && modo !== "conta")) return toast("Numero non valido", { errore: true });
+      const ora = a.giacenza || 0;
+      let dopo;
+      if (modo === "piu") {
+        dopo = ora + n;
+        if (tracciato(a)) muovi(a.id, n);
+        else scrivi("update", "articoli", a.id, { giacenza: n });
+      } else if (modo === "meno") {
+        if (n > ora) return toast(`In magazzino ce ne sono solo ${ora}`, { errore: true });
+        dopo = ora - n;
+        muovi(a.id, -n);
+      } else {
+        dopo = n;
+        scrivi("update", "articoli", a.id, { giacenza: n });
+      }
       dd.close();
-      toast(`${a.nome}: in magazzino ${(a.giacenza || 0) + n}`);
+      toast(`${a.nome}: in magazzino ${dopo}`);
     },
   });
+  const aggiorna = () => {
+    const k = d.querySelector("[name=modo]:checked").value;
+    const m = modi[k];
+    d.querySelector(".lab-n").textContent = m.lab;
+    d.querySelector(".ok-n").textContent = m.ok;
+    d.querySelector(".rapidi").innerHTML = m.rapidi.map((x) => `<button type="button" class="btn" data-a="piu" data-v="${x}">${k === "meno" ? "−" : "+"}${x}</button>`).join("");
+    d.querySelector(".rapidi").hidden = !m.rapidi.length;
+    d.querySelector(".nota-conta").hidden = k !== "conta" || !inBanco(a.id);
+    const i = d.querySelector("[name=n]");
+    i.value = k === "conta" && tracciato(a) ? a.giacenza : "";
+  };
+  d.querySelector(".segmenti").addEventListener("change", aggiorna);
+  aggiorna();
 }
 
 function riduciFoto(file) {
@@ -783,7 +819,7 @@ function formArticolo(a) {
       <label>Costo materiali<input name="costo" inputmode="decimal" value="${euroInput(a.costo)}" autocomplete="off"></label></div>
     <div class="due"><label>Categoria<input name="categoria" list="elenco-cat" value="${esc(a.categoria)}" autocomplete="off"></label>
       <label>Pezzi in magazzino<input name="giacenza" inputmode="numeric" value="${a.giacenza ?? ""}" autocomplete="off" placeholder="non conto"></label></div>
-    <p class="nota">Per aggiungere i pezzi appena prodotti usa "+ Pezzi" nel Catalogo; qui correggi il conteggio. Vuoto = non conto i pezzi.</p>
+    <p class="nota">Per aggiungere o togliere pezzi usa "± Pezzi" nel Catalogo; qui correggi il conteggio. Vuoto = non conto i pezzi.</p>
     <datalist id="elenco-cat">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
     <label class="check"><input type="checkbox" name="attivo" ${a.attivo !== false ? "checked" : ""}> Mostra in cassa</label>
     <div class="azioni">${nuovo ? "" : `<button type="button" class="btn pericolo" data-a="elimina">Elimina</button>`}<span class="spazio"></span>

@@ -18,7 +18,7 @@ Finché `js/firebase-config.js` non è compilato l'app parte in **prova locale**
 
 ## Dati (Firestore)
 
-- `articoli`: nome, prezzo e costo in centesimi, categoria, foto (JPEG 400 px dentro il documento), attivo, `giacenza` = pezzi a casa (assente = non conteggiati; "+ Pezzi" la incrementa).
+- `articoli`: nome, prezzo e costo in centesimi, categoria, foto (JPEG 400 px dentro il documento), attivo, `giacenza` = pezzi a casa (assente = non conteggiati; "± Pezzi" aggiunge, toglie rotti/persi o scrive il conteggio esatto).
 - `mercatini`: nome, data, luogo, fondo cassa, costo del banco, stato `aperto|chiuso`, scorte `{idArticolo: pezzi portati}` (escono dalla giacenza), chiusura con `rientri` (pezzi non venduti tornati in giacenza, stornati se si riapre).
 - `vendite`: mercatino, ora, righe (con prezzo e costo al momento della vendita), subtotale, sconto, totale, metodo, annullata.
 - `config/generale`: nome PayPal.Me, sconti rapidi.
