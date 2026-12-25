@@ -1007,6 +1007,14 @@ function avviaDati() {
   }
 }
 
+// dati della versione con un solo spazio per tutti: li copia una volta nello spazio del proprietario
+function spostaVecchiDati() {
+  if (!store.copiaVecchiDati) return;
+  store.copiaVecchiDati((n) => toast(`Sposto ${n} documenti nel tuo account, non chiudere l'app…`))
+    .then((n) => { if (n) toast(`Fatto: ${n} documenti spostati nel tuo account`); })
+    .catch((e) => toast("Spostamento dei dati non riuscito, riprovo al prossimo avvio: " + (e.code || e.message), { errore: true }));
+}
+
 const app = $("#app");
 app.addEventListener("click", (e) => {
   const b = e.target.closest("[data-a]");
@@ -1028,7 +1036,7 @@ try {
     S.user = u;
     S.pronto = true;
     S.negato = false;
-    if (u) avviaDati();
+    if (u) { avviaDati(); spostaVecchiDati(); }
     else { unsub.forEach((f) => f()); unsub = []; }
     render();
   });
